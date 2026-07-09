@@ -30,7 +30,7 @@ namespace CraftTimeEstimator
     {
         public const string PluginGuid = "com.tanner.bloobs.crafttimeestimator";
         public const string PluginName = "Craft Time Estimator";
-        public const string PluginVersion = "1.1.0";
+        public const string PluginVersion = "1.2.0";
 
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> ModEnabled;
@@ -99,10 +99,20 @@ namespace CraftTimeEstimator
                 if (!float.TryParse(bt.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out float baseTime))
                     return;
 
+                // "Can make" is the total number of OUTPUT ITEMS (crafts * outputItemAmount), not the
+                // number of crafts — and only crafts cost time. Divide by the per-craft output amount
+                // to get the real craft count. Recipes that yield 1 item/craft have no "x N" and stay 1.
+                long outputPer = 1;
+                Match om = OutputAmountRegex.Match(s);
+                if (om.Success && long.TryParse(om.Groups[1].Value.Replace(",", ""), out long op) && op > 0)
+                    outputPer = op;
+
+                long crafts = canMake / outputPer;
+
                 float speed = Time.timeScale;
                 if (speed <= 0.01f) speed = 1f; // paused / safety — avoid divide-by-zero
 
-                double totalSeconds = canMake * (double)(Mathf.Max(0f, baseTime) / speed);
+                double totalSeconds = crafts * (double)(Mathf.Max(0f, baseTime) / speed);
 
                 string eta = FormatDuration(totalSeconds);
                 string speedNote = Plugin.ShowSpeed.Value ? $" <color=#8899AA>({FormatSpeed(speed)})</color>" : "";
@@ -136,6 +146,12 @@ namespace CraftTimeEstimator
         // "(Can make: <color=yellow>3624</color>)"
         private static readonly Regex CanMakeRegex =
             new Regex(@"Can make:\s*(?:<[^>]*>)?\s*([\d,]+)", RegexOptions.Compiled);
+
+        // "Output Items: <color=white>Sand</color> x<color=yellow>15</color>" — items produced per
+        // craft. Greedy `.*` grabs the LAST 'x' on the line so item names containing 'x' (Flax, Wax)
+        // don't steal the match. Stays on the line: the "(Can make" part is on the next line ('\n').
+        private static readonly Regex OutputAmountRegex =
+            new Regex(@"Output Items:.*x\s*(?:<[^>]*>)?\s*([\d,]+)", RegexOptions.Compiled);
 
         private static string FormatDuration(double seconds)
         {
